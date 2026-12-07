@@ -75,8 +75,8 @@ ablaufen**. Dann müsstest du dich jede Woche neu anmelden und der Kalender blie
 1. **Zielgruppe** (bzw. beim älteren Assistenten: OAuth-Zustimmungsbildschirm) öffnen.
 2. Unter „Veröffentlichungsstatus“ **App veröffentlichen** klicken und bestätigen. Status danach: **In Produktion**.
 
-Du musst die App **nicht** von Google prüfen lassen. Das ist nur für öffentliche Apps mit vielen Nutzern nötig. Für
-euch zwei bleibt es bei einer Warnseite bei der Anmeldung (siehe Teil 3), die ihr einmal wegklickt.
+Du musst die App **nicht** von Google prüfen lassen: Ein Prüfverfahren ist bis 100 Nutzer nicht nötig, und ihr seid
+zwei. Für euch bleibt es bei einer Warnseite bei der Anmeldung (siehe Teil 3), die ihr einmal wegklickt.
 
 ### 1.5 OAuth-Client („Webanwendung“) anlegen
 
@@ -90,8 +90,9 @@ euch zwei bleibt es bei einer Warnseite bei der Anmeldung (siehe Teil 3), die ih
    https://my.home-assistant.io/redirect/oauth
    ```
 
-5. **Erstellen**. Google zeigt jetzt **Client-ID** und **Client-Geheimnis**. Lass das Fenster offen oder kopiere beides
-   in eine Notiz. Das Geheimnis ist wie ein Passwort: nicht weitergeben, nicht in dieses Repository schreiben.
+5. **Erstellen**. Google zeigt jetzt **Client-ID** und **Client-Geheimnis**. **Speichere beides jetzt**
+   (z. B. in einer Notiz oder einem Passwort-Manager): Das Client-Geheimnis zeigt Google nur bei der Erstellung. Das
+   Geheimnis ist wie ein Passwort: nicht weitergeben, nicht in dieses Repository schreiben.
 
 > Voraussetzung: „My Home Assistant“ kennt deine Home-Assistant-Adresse. Meist ist das schon so. Falls nicht, öffnet
 > `https://my.home-assistant.io/` und trage dort die Adresse deines Home Assistant ein (einmalig im Browser).
@@ -185,16 +186,24 @@ Kalender-Reiters) sind die Termine da.
 1. **Einstellungen** → **Dashboards** → Menü (drei Punkte) → **Ressourcen**. (Falls nicht sichtbar: im Benutzerprofil
    den **Erweiterten Modus** einschalten.)
 2. **Ressource hinzufügen**.
-3. Kopiere die Datei `dist/aura-kalender.js` aus diesem Repository nach `config/www/aura-kalender.js` (Ordner `www`
-   anlegen, falls es ihn nicht gibt) und trage als Adresse `/local/aura-kalender.js` ein. (Wer die anderen Aura-Bundles
-   als Inline-Ressource führt, kann den Inhalt der Datei auch so einfügen.)
+3. Als **URL** diese Adresse eintragen, dabei `<Version>` durch die Versionsnummer (Tag) bzw. die lange Commit-Kennung
+   aus den Releases dieses Repositorys ersetzen (die konkrete Version steht bei der Inbetriebnahme fest):
+
+   ```
+   https://cdn.jsdelivr.net/gh/ArrestedOps/ha-dashboard-calender@<Version>/dist/aura-kalender.js
+   ```
+
+   Immer eine feste Version eintragen, **nie** `@main`: Sonst ändert sich die Datei unbemerkt und der Browser hält
+   womöglich eine veraltete Kopie. Für ein Update trägst du einfach die neue Version ein.
 4. Typ: **JavaScript-Modul**. **Erstellen**.
 5. Dashboard im Browser/Tablet einmal komplett neu laden (Aktualisieren erzwingen).
 
 Der Reiter **Kalender** in der Aura-Tablet-Karte zeigt jetzt den echten Kalender. Solange die Ressource fehlt, zeigt
 der Reiter nur den Platzhalter „Die Kalender-Anbindung folgt.“
 
-Die Datei ist klein (ca. 32 KB) und liegt damit weit unter der 128-KB-Grenze für Inline-Ressourcen.
+**Ausweichlösung ohne Internet-Adresse:** Die Datei `dist/aura-kalender.js` nach `config/www/aura-kalender.js`
+kopieren (Ordner `www` anlegen, falls es ihn nicht gibt) und als URL `/local/aura-kalender.js?v=1` eintragen. Bei jedem
+Update die Datei ersetzen und die Zahl hinter `?v=` erhöhen (`?v=2`, `?v=3` …), damit der Browser die neue Datei lädt.
 
 ---
 
@@ -202,8 +211,8 @@ Die Datei ist klein (ca. 32 KB) und liegt damit weit unter der 128-KB-Grenze fü
 
 **„Anmeldung abgelaufen“ / ein Kalender zeigt nichts mehr.** Google hat die Anmeldung eines Kontos zurückgezogen
 (Passwort geändert, Zugriff in den Google-Kontoeinstellungen entfernt, oder das Projekt steht noch auf „Testing“).
-Home Assistant zeigt dann einen **Reparaturhinweis** unter *Einstellungen → System → Reparaturen* bzw. bei
-*Geräte & Dienste* den Knopf **Neu authentifizieren**. Einmal anklicken und mit **demselben** Konto erneut anmelden
+Home Assistant meldet das als Benachrichtigung („Neu konfigurieren“) und zeigt bei *Einstellungen → Geräte & Dienste →
+Aura Kalender* den Hinweis **Neu authentifizieren**. Einmal anklicken und mit **demselben** Konto erneut anmelden
 (inkl. „Erweitert → Weiter“). Die Kalender der anderen Konten laufen in der Zwischenzeit normal weiter, am Tablet steht,
 welcher Kalender betroffen ist. Läuft die Anmeldung alle sieben Tage ab: Teil 1.4 prüfen (**In Produktion**).
 
@@ -236,5 +245,5 @@ Sie muss genau `https://my.home-assistant.io/redirect/oauth` lauten.
 - Lesen und Schreiben darf jeder angemeldete Home-Assistant-Benutzer; die Einrichtung nur Administratoren.
 - Beim Ändern einer Serie fragt der Dialog „Nur dieser Termin“ oder „Ganze Serie“. Wiederholungsregeln, die der Dialog
   nicht kennt, bleiben unverändert und werden als „Benutzerdefiniert“ angezeigt.
-- Quellcode und Tests: <https://github.com/ArrestedOps/ha-dashboard> (Branch mit `src/kalender/` und
-  `custom_components/aura_kalender/`).
+- Der Quellcode der Oberfläche und die Tests liegen in einem privaten Projekt; dieses Repository enthält nur das
+  fertige Paket.
