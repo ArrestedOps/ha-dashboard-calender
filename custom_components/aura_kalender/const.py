@@ -19,3 +19,5 @@ SYNC_INTERVAL_S = 300  # Abgleich mit Google alle 5 Minuten
 RESYNC_ON_SUB_S = 60  # beim Abo erneut abgleichen, wenn der letzte Abgleich älter ist
 PAST_MONTHS = 3  # geladenes Fenster: Monate zurück
 FUTURE_MONTHS = 13  # geladenes Fenster: Monate voraus
+MAX_PAST_YEARS = 2  # die Oberfläche darf höchstens so weit zurückblättern (ab heute)
+MAX_FUTURE_YEARS = 5  # … und so weit voraus

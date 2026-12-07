@@ -56,7 +56,7 @@
       "invalid_ics_url": "Please enter an address starting with http:// or https://."
     },
     "abort": {
-      "auth_failed": "The Google sign-in is invalid. Renew it first (repair notice).",
+      "auth_failed": "The Google sign-in is invalid. Renew it first: under Settings → Devices & services, Home Assistant shows a \"Reauthenticate\" button for Aura Kalender.",
       "cannot_connect": "Google is not reachable. Please try again later."
     }
   },
@@ -73,5 +73,11 @@
   },
   "application_credentials": {
     "description": "Create an OAuth client of type \"Web application\" in the [Google Cloud Console]({oauth_creds_url}) and enter the client ID and secret here. The [consent screen]({oauth_consent_url}) must be set to \"In production\", otherwise the sign-in expires after seven days. More: {more_info_url}"
+  },
+  "issues": {
+    "calendar_api_not_enabled": {
+      "title": "Google Calendar API is not enabled",
+      "description": "Google rejects the calendar requests because the Google Calendar API is not enabled in the Google Cloud project of your credentials. Open the \"Google Calendar API\" page in the Google Cloud Console (APIs & Services → Library), choose the same project as for the credentials and click \"Enable\". This notice disappears by itself as soon as the calendars can be fetched again."
+    }
   }
 }

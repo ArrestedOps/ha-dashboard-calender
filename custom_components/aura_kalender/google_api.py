@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 from urllib.parse import quote
 
@@ -26,13 +27,17 @@ API_BASE = "https://www.googleapis.com/calendar/v3"
 REQUEST_TIMEOUT_S = 15
 PAGE_SIZE = 250
 
+REASON_API_DISABLED = "accessNotConfigured"  # Google Calendar API im Cloud-Projekt nicht aktiviert (403)
+_RATE_LIMIT_REASONS = ("rateLimitExceeded", "userRateLimitExceeded")  # 403, aber nur vorübergehend
+
 
 class GoogleApiError(Exception):
-    """Google hat die Anfrage abgelehnt (übrige 4xx); ``status`` trägt den HTTP-Code."""
+    """Google hat die Anfrage abgelehnt (übrige 4xx); ``status`` trägt den HTTP-Code, ``reason`` den Grund aus dem Fehlerkörper."""
 
-    def __init__(self, message: str = "", status: int | None = None) -> None:
+    def __init__(self, message: str = "", status: int | None = None, reason: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.reason = reason
 
 
 class GoogleAuthError(GoogleApiError):
@@ -40,11 +45,25 @@ class GoogleAuthError(GoogleApiError):
 
 
 class GoogleUnavailable(GoogleApiError):
-    """Google nicht erreichbar: Netzwerk, Zeitüberschreitung (15 s), 5xx oder 429."""
+    """Google nicht erreichbar: Netzwerk, Zeitüberschreitung (15 s), 5xx, 429 oder 403 wegen Kontingent (``rateLimitExceeded``)."""
 
 
 class SyncTokenExpired(GoogleApiError):
     """Der Sync-Token ist abgelaufen (HTTP 410 bei ``list_events`` mit Token); Voll-Abgleich nötig."""
+
+
+def _error_reason(text: str) -> str | None:
+    """Grund aus dem Google-Fehlerkörper (``error.errors[].reason``, ersatzweise ``error.details[].reason``)."""
+    try:
+        error = json.loads(text).get("error")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(error, dict):
+        return None
+    for entry in (*(error.get("errors") or []), *(error.get("details") or [])):
+        if isinstance(entry, dict) and (reason := entry.get("reason")):
+            return REASON_API_DISABLED if reason == "SERVICE_DISABLED" else str(reason)
+    return None
 
 
 def _cal(cal_id: str) -> str:
@@ -103,16 +122,18 @@ class GoogleCalendarApi:
                     if status == 204:
                         return {}
                     return await resp.json(content_type=None) or {}
-                detail = (await resp.text())[:200]
+                body = await resp.text()
+                detail = body[:200]
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
             # ValueError: 2xx mit ungültigem JSON-Text
             raise GoogleUnavailable(str(err) or type(err).__name__) from err
 
+        reason = _error_reason(body) if status == 403 else None
         if status == 401:
             raise GoogleAuthError(detail, status)
-        if status >= 500 or status == 429:
-            raise GoogleUnavailable(detail, status)
-        raise GoogleApiError(detail, status)
+        if status >= 500 or status == 429 or reason in _RATE_LIMIT_REASONS:  # Kontingent: später erneut versuchen
+            raise GoogleUnavailable(detail, status, reason)
+        raise GoogleApiError(detail, status, reason)
 
     async def list_calendars(self) -> list[dict[str, Any]]:
         """Kalenderliste des Kontos (``id``, ``summary``, ``accessRole``, ``primary``)."""

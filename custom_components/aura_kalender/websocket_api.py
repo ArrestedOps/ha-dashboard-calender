@@ -16,9 +16,10 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 
 from .const import SLOTS, WS_PREFIX
-from .hub import KalenderError, KalenderHub, get_hub
+from .hub import KalenderError, KalenderHub, allowed_window, get_hub
 from .model import REPEATS
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,9 +85,15 @@ _SCHEMAS: dict[str, vol.Schema] = {
 }
 
 
+WINDOW_LIMIT_TEXT = "Dieser Zeitraum kann nicht angezeigt werden."
+
+
 def _window(data: dict[str, Any]) -> None:
     if "start" in data and "end" in data and data["end"] <= data["start"]:
         raise vol.Invalid("Das Ende des Fensters muss nach dem Beginn liegen")
+    low, high = allowed_window(dt_util.now().date())  # keine beliebig weiten Fenster (Abgleich mit Google, Cache)
+    if any(key in data and not low <= data[key] <= high for key in ("start", "end")):
+        raise vol.Invalid(WINDOW_LIMIT_TEXT)
 
 
 Handler = Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], KalenderHub, dict[str, Any]], Awaitable[None]]

@@ -20,10 +20,12 @@ liefert den zusammengeführten Termin samt dieser Felder, ``calendar_for_key`` d
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import logging
+import os
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -31,12 +33,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, FUTURE_MONTHS, PAST_MONTHS, RESYNC_ON_SUB_S, SLOTS, SYNC_INTERVAL_S
+from .const import DOMAIN, FUTURE_MONTHS, MAX_FUTURE_YEARS, MAX_PAST_YEARS, PAST_MONTHS, RESYNC_ON_SUB_S, SLOTS, SYNC_INTERVAL_S
 from .google_api import (
+    REASON_API_DISABLED,
     GoogleApiError,
     GoogleAuthError,
     GoogleCalendarApi,
@@ -44,6 +48,7 @@ from .google_api import (
     SyncTokenExpired,
 )
 from .model import (
+    is_declined,
     master_time,
     node_zone,
     merge_events,
@@ -67,6 +72,8 @@ KICK_DELAY_S = 3  # Anmeldungen mehrerer Konten beim Start bündeln, bevor der e
 MASTER_CONCURRENCY = 5
 RESYNC_TIMEOUT_S = 10  # so lange wartet eine Schreibantwort höchstens auf den Abgleich danach
 
+ISSUE_API_NOT_ENABLED = "calendar_api_not_enabled"
+CALENDAR_API_URL = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
 HOLIDAY_CALENDAR = "de.german#holiday@group.v.calendar.google.com"
 WRITABLE_ROLES = ("owner", "writer")
 
@@ -105,6 +112,18 @@ def default_window(today: date) -> tuple[date, date]:
     return _month_start(today, -PAST_MONTHS), _month_start(today, FUTURE_MONTHS)
 
 
+def _add_years(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:  # 29. Februar
+        return day.replace(year=day.year + years, day=28)
+
+
+def allowed_window(today: date) -> tuple[date, date]:
+    """Zeitraum, den die Oberfläche anfordern darf: heute minus 2 Jahre bis heute plus 5 Jahre (Ende exklusiv)."""
+    return _add_years(today, -MAX_PAST_YEARS), _add_years(today, MAX_FUTURE_YEARS)
+
+
 def _ceil_month(day: date) -> date:
     return day if day.day == 1 else _month_start(day, 1)
 
@@ -121,6 +140,11 @@ def _replace_rrule(lines: list[str], rules: list[str]) -> list[str]:
         else:
             out.append(line)
     return out if placed else [*rules, *out]
+
+
+def _new_event_id() -> str:
+    """Google-Event-ID für eine neue Anlage: base32hex (``a-v``, ``0-9``), 26 Zeichen (erlaubt sind 5–1024)."""
+    return base64.b32hexencode(os.urandom(16)).decode().lower().rstrip("=")
 
 
 def _public(event: dict) -> dict:
@@ -181,6 +205,7 @@ class KalenderHub:
         """Konto abmelden. Der Cache bleibt (Neuladen ohne Lücke); ``purge`` löscht ihn (Konto entfernt)."""
         self._accounts.pop(entry_id, None)
         if purge:
+            await self._async_ensure_loaded()  # sonst bliebe der noch nicht geladene Cache unberührt (Löschen nach Neustart)
             prefix = f"g:{entry_id}:"
             for store in (self._events, self._tokens, self._feed_ranges, self._writable, self._state):
                 for feed_id in [f for f in store if f.startswith(prefix)]:
@@ -387,7 +412,41 @@ class KalenderHub:
                 del self._tokens[fid]
             self._emails = emails
 
-        results = {"ok": False, "unavailable": False, "attempted": False}
+        results = await self._run_pass(plan, want, emails)
+        if results["extension_failed"]:
+            # Google lehnt das erweiterte Fenster ab (kein Kalender-, sondern ein Fensterproblem): zurück zum Standard
+            _LOGGER.warning("Google lehnt das erweiterte Zeitfenster ab; es gilt wieder das Standardfenster")
+            self._extension = self._extension_until = None
+            want = default_window(dt_util.now().date())
+            results = await self._run_pass(plan, want, emails)
+
+        # Zweige entfernter Zuordnungen verwerfen (nur Konten, die angemeldet sind, und lokale Quellen)
+        for fid in list(self._events):
+            if fid in plan:
+                continue
+            if fid.startswith("g:") and fid.split(":", 2)[1] not in self._accounts:
+                continue
+            for store in (self._events, self._tokens, self._feed_ranges, self._writable, self._state):
+                store.pop(fid, None)
+
+        if results["api_disabled"]:
+            self._report_api_disabled()
+        elif results["google_ok"]:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_API_NOT_ENABLED)
+        if results["attempted"]:
+            self._online = not results["unavailable"]
+        if results["ok"]:
+            self._stand = dt_util.now()
+        if not results["unavailable"]:
+            self._range = want
+            self._last_ok = dt_util.utcnow()
+            self._trim(want)
+        self._schedule_save()
+        self._touch()
+
+    async def _run_pass(self, plan: dict[str, _Feed], want: tuple[date, date], emails: list[str]) -> dict[str, bool]:
+        """Alle Zweige des Plans einmal abgleichen (Konten und lokale Quellen parallel, jeder Auftrag für sich abgesichert)."""
+        results = {"ok": False, "google_ok": False, "unavailable": False, "attempted": False, "extension_failed": False, "api_disabled": False}
         by_account: dict[str, list[_Feed]] = {}
         others: list[_Feed] = []
         for feed in plan.values():
@@ -400,31 +459,36 @@ class KalenderHub:
         for entry_id, feeds in by_account.items():
             acc = self._accounts.get(entry_id)
             if acc is not None and not acc.auth_error:
-                jobs.append(self._sync_account(acc, feeds, want, set(emails), results))
+                jobs.append(self._guard_job(feeds, self._sync_account(acc, feeds, want, set(emails), results)))
         for feed in others:
-            jobs.append(self._sync_local_feed(feed, want, results))
+            jobs.append(self._guard_job([feed], self._sync_local_feed(feed, want, results)))
         if jobs:
             await asyncio.gather(*jobs)
+        return results
 
-        # Zweige entfernter Zuordnungen verwerfen (nur Konten, die angemeldet sind, und lokale Quellen)
-        for fid in list(self._events):
-            if fid in plan:
-                continue
-            if fid.startswith("g:") and fid.split(":", 2)[1] not in self._accounts:
-                continue
-            for store in (self._events, self._tokens, self._feed_ranges, self._writable, self._state):
-                store.pop(fid, None)
+    async def _guard_job(self, feeds: list[_Feed], job) -> None:
+        """Ein unerwarteter Fehler in einem Auftrag (Konto oder lokale Quelle) macht nur dessen Quellen ``stale``, der Abgleich läuft weiter."""
+        try:
+            await job
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Kalender-Abgleich von %s fehlgeschlagen", ", ".join(f.target for f in feeds))
+            for feed in feeds:
+                self._state[feed.id] = "stale"
 
-        if results["attempted"]:
-            self._online = not results["unavailable"]
-        if results["ok"]:
-            self._stand = dt_util.now()
-        if not results["unavailable"]:
-            self._range = want
-            self._last_ok = dt_util.utcnow()
-            self._trim(want)
-        self._schedule_save()
-        self._touch()
+    def _report_api_disabled(self) -> None:
+        """Reparaturhinweis: die Google Calendar API ist im Cloud-Projekt der Zugangsdaten nicht aktiviert."""
+        _LOGGER.error("Die Google Calendar API ist im Google-Cloud-Projekt nicht aktiviert: %s", CALENDAR_API_URL)
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_API_NOT_ENABLED,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_API_NOT_ENABLED,
+            learn_more_url=CALENDAR_API_URL,
+        )
 
     def _trim(self, window: tuple[date, date]) -> None:
         """Termine außerhalb des Fensters verwerfen (nach dem Schrumpfen einer Erweiterung)."""
@@ -436,21 +500,12 @@ class KalenderHub:
     async def _sync_account(
         self, acc: _Account, feeds: list[_Feed], want: tuple[date, date], emails: set[str], results: dict[str, bool]
     ) -> None:
-        """Alle Zweige eines Kontos; Fehler bleiben auf dieses Konto beschränkt."""
+        """Alle Zweige eines Kontos; Fehler bleiben auf dieses Konto (Anmeldung, Netz) oder den Zweig (übrige) beschränkt."""
         results["attempted"] = True
         try:
             await self._refresh_access(acc, feeds)
             for feed in feeds:
-                try:
-                    await self._sync_google_feed(acc, feed, want, emails)
-                except GoogleApiError as err:
-                    if isinstance(err, (GoogleAuthError, GoogleUnavailable)):
-                        raise
-                    _LOGGER.warning("Kalender %s nicht abrufbar: %s", feed.target, err)
-                    self._state[feed.id] = "stale"  # dauerhaft kaputter Kalender: bremst die anderen nicht
-                else:
-                    self._state[feed.id] = "ok"
-                    results["ok"] = True
+                await self._sync_feed(acc, feed, want, emails, results)
         except GoogleAuthError as err:
             _LOGGER.warning("Anmeldung von %s ungültig: %s", acc.entry.title, err)
             acc.auth_error = True
@@ -464,6 +519,44 @@ class KalenderHub:
                 self._state[feed.id] = "stale"
         except GoogleApiError as err:  # Kalenderliste o. Ä.
             _LOGGER.warning("Kalender-Abgleich von %s fehlgeschlagen: %s", acc.entry.title, err)
+
+    async def _sync_feed(
+        self, acc: _Account, feed: _Feed, want: tuple[date, date], emails: set[str], results: dict[str, bool]
+    ) -> None:
+        """Ein Google-Zweig. Anmeldung und Erreichbarkeit betreffen das ganze Konto (Ausnahme nach oben); alles andere nur diesen Zweig."""
+        try:
+            try:
+                await self._sync_google_feed(acc, feed, want, emails)
+            except (GoogleAuthError, GoogleUnavailable):
+                raise
+            except GoogleApiError as err:
+                default = default_window(dt_util.now().date())
+                if want != default:  # liegt es am erweiterten Fenster? Mit dem Standardfenster noch einmal versuchen
+                    try:
+                        await self._sync_google_feed(acc, feed, default, emails)
+                    except (GoogleAuthError, GoogleUnavailable):
+                        raise
+                    except GoogleApiError:
+                        pass  # auch das Standardfenster scheitert: der Kalender selbst ist das Problem
+                    else:
+                        results["extension_failed"] = True
+                        return
+                self._feed_rejected(feed, err, results)
+            else:
+                self._state[feed.id] = "ok"
+                results["ok"] = results["google_ok"] = True
+        except (GoogleAuthError, GoogleUnavailable):
+            raise
+        except Exception:  # noqa: BLE001 – ein unerwarteter Fehler in einem Zweig lässt die übrigen weiterlaufen
+            _LOGGER.exception("Kalender %s nicht abrufbar", feed.target)
+            self._state[feed.id] = "stale"
+
+    def _feed_rejected(self, feed: _Feed, err: GoogleApiError, results: dict[str, bool]) -> None:
+        """Google lehnt den Abruf dauerhaft ab (4xx, kein Kontingent): Zweig ist ``stale``; fehlende API-Freigabe wird gemeldet."""
+        _LOGGER.warning("Kalender %s nicht abrufbar: %s", feed.target, err)
+        if err.reason == REASON_API_DISABLED:
+            results["api_disabled"] = True
+        self._state[feed.id] = "stale"  # dauerhaft kaputter Kalender: bremst die anderen nicht
 
     async def _refresh_access(self, acc: _Account, feeds: list[_Feed]) -> None:
         """Schreibrechte der zugeordneten Kalender aus der Kalenderliste (Feiertage und Slot h sind nur lesbar)."""
@@ -504,6 +597,9 @@ class KalenderHub:
                     del events[instance]
                 continue
             if "start" not in item or "end" not in item:
+                continue
+            if is_declined(item):  # abgelehnte Einladung: nicht zeigen (auch wenn sie zuvor angenommen war)
+                events.pop(item.get("id"), None)
                 continue
             series_id = item.get("recurringEventId")
             if series_id and not item.get("recurrence") and masters.get(series_id):
@@ -623,7 +719,8 @@ class KalenderHub:
         states = []
         for feed in feeds:
             acc = self._accounts.get(feed.account) if feed.account else None
-            states.append("auth_error" if acc is not None and acc.auth_error else self._state.get(feed.id, "stale"))
+            # Noch nicht abgeglichen (Start, frisch zugeordnet): „ok“ – „stale“ heißt, dass ein Abruf gescheitert ist
+            states.append("auth_error" if acc is not None and acc.auth_error else self._state.get(feed.id, "ok"))
         for worst in ("auth_error", "stale"):
             if worst in states:
                 return worst
@@ -731,6 +828,10 @@ class KalenderHub:
         except GoogleUnavailable as err:
             raise KalenderError("offline", "Google ist nicht erreichbar") from err
         except GoogleApiError as err:
+            if err.status == 409 and op == "insert" and (event_id := args[1].get("id")):
+                # Die selbst vergebene ID gibt es schon: dieselbe Anlage kam bereits an. Der Termin existiert, also Erfolg.
+                _LOGGER.debug("Termin %s existiert schon (409), gilt als angelegt", event_id)
+                return {"id": event_id, "iCalUID": f"{event_id}@google.com"}
             if err.status in (404, 410):
                 self._spawn(self.sync(force=True))  # Cache ist veraltet
                 raise KalenderError("not_found", "Termin nicht mehr vorhanden") from err
@@ -767,6 +868,7 @@ class KalenderHub:
         entry_id, cal_id = self._writable_target(data["key"])
         tz_name = self.hass.config.time_zone
         body: dict[str, Any] = {
+            "id": _new_event_id(),  # eigene ID: eine wiederholte Anlage derselben ID liefert 409 statt eines Duplikats
             "summary": data["title"],
             "start": when_body(start, tz_name),
             "end": when_body(end, tz_name),

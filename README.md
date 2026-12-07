@@ -226,6 +226,24 @@ ohne Internet bleibt der Kalender leer, bis Google erreichbar ist.
 **Private Termine heißen „Beschäftigt“.** Das ist Absicht. Termine, die in Google als „privat“ oder „vertraulich“
 markiert sind, zeigen nur Zeit und „Beschäftigt“, ohne Titel, Ort und Beschreibung, und lassen sich am Tablet nicht ändern.
 
+**Datenschutz: was am Tablet zu sehen ist.** Nur Termine, die in Google ausdrücklich als **„Privat“** (oder „Vertraulich“)
+markiert sind, erscheinen als „Beschäftigt“. Hat ein Kalender als Standard-Sichtbarkeit „Privat“, die einzelnen Termine
+aber keine eigene Markierung, lässt sich das über die Google-Schnittstelle nicht erkennen: Diese Termine erscheinen
+dann **mit Titel und Ort**. Wer das nicht möchte, markiert die betroffenen Termine in Google einzeln als „Privat“
+oder legt sie in einen Kalender, den du Aura Kalender nicht zuordnest. Termine, die du abgelehnt hast (Einladung mit
+„Nein“ beantwortet), blendet Aura Kalender wie Google selbst aus.
+
+**„Kalender von … nicht abrufbar“ (kleiner Punkt unter dem Titel).** Google lehnt den Abruf genau dieses Kalenders ab
+(zum Beispiel weil er gelöscht wurde oder du keinen Zugriff mehr hast). Die anderen Kalender laufen weiter. Prüfe in
+*Teil 4*, ob der Kalender noch existiert und zugeordnet ist; beim nächsten Abgleich (spätestens nach 5 Minuten)
+verschwindet der Hinweis von selbst. **„Kalender noch nicht zugeordnet“** heißt: Es ist noch kein Kalender für René,
+Conny oder Familie zugeordnet, siehe *Teil 4*.
+
+**Home Assistant meldet „Google Calendar API ist nicht aktiviert“ (Reparaturen).** Die Schnittstelle ist im Google-Projekt
+nicht eingeschaltet: Teil 1.2 (im **selben** Projekt wie die Zugangsdaten) nachholen. Der Hinweis verschwindet von selbst,
+sobald die Kalender wieder abgerufen werden. Meldet Google nur „zu viele Anfragen“, wird es beim nächsten Abgleich
+automatisch erneut versucht; Schreiben ist dann kurz gesperrt wie bei fehlender Verbindung.
+
 **Ein Termin lässt sich nicht bearbeiten.** Das gilt für Termine, zu denen du nur eingeladen bist (ein anderes Konto
 ist Veranstalter), für Kalender mit reinem Leserecht sowie für Müll, Feiertage und Ferien.
 
@@ -240,7 +258,8 @@ Sie muss genau `https://my.home-assistant.io/redirect/oauth` lauten.
 ## Technik in Kürze
 
 - Abgleich mit Google alle 5 Minuten, sofort nach eigenen Änderungen und beim Öffnen des Reiters (wenn der letzte
-  Abgleich älter als eine Minute ist). Fenster: 3 Monate zurück, 13 Monate voraus, weiter entfernte Zeiträume bei Bedarf.
+  Abgleich älter als eine Minute ist). Fenster: 3 Monate zurück, 13 Monate voraus, weiter entfernte Zeiträume bei Bedarf,
+  höchstens aber 2 Jahre zurück und 5 Jahre voraus.
 - Der letzte Stand liegt im Home-Assistant-Speicher, daher bleibt der Kalender auch nach einem Neustart sichtbar.
 - Lesen und Schreiben darf jeder angemeldete Home-Assistant-Benutzer; die Einrichtung nur Administratoren.
 - Beim Ändern einer Serie fragt der Dialog „Nur dieser Termin“ oder „Ganze Serie“. Wiederholungsregeln, die der Dialog

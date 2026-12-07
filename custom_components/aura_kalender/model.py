@@ -131,6 +131,16 @@ def _is_own_organizer(organizer: dict[str, Any] | None, own_emails: set[str]) ->
     return bool(email) and email in {e.lower() for e in own_emails}
 
 
+def is_declined(item: dict) -> bool:
+    """Hat das verbundene Konto die Einladung abgelehnt? (Der eigene Teilnehmer, ``self``, hat ``responseStatus`` ``declined``.)
+
+    Google zeigt solche Termine nicht; Aura Kalender blendet sie ebenfalls aus.
+    """
+    return any(
+        isinstance(a, dict) and a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees") or []
+    )
+
+
 def normalize_google(item: dict, key: str, *, own_emails: set[str], writable: bool = True) -> dict:
     """Google-Termin (JSON) -> Aura-Termin.
 

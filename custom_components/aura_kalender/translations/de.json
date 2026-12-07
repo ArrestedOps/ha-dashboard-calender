@@ -56,7 +56,7 @@
       "invalid_ics_url": "Bitte eine Adresse mit http:// oder https:// eingeben."
     },
     "abort": {
-      "auth_failed": "Die Anmeldung bei Google ist ungültig. Erneuere sie zuerst (Reparatur-Hinweis).",
+      "auth_failed": "Die Anmeldung bei Google ist ungültig. Erneuere sie zuerst: Home Assistant zeigt unter Einstellungen → Geräte & Dienste bei Aura Kalender die Schaltfläche „Neu authentifizieren“.",
       "cannot_connect": "Google ist nicht erreichbar. Bitte später erneut versuchen."
     }
   },
@@ -73,5 +73,11 @@
   },
   "application_credentials": {
     "description": "Lege einen OAuth-Client vom Typ „Webanwendung“ in der [Google Cloud Console]({oauth_creds_url}) an und trage Client-ID und Client-Geheimnis hier ein. Der [Zustimmungsbildschirm]({oauth_consent_url}) muss auf „In Produktion“ stehen, sonst läuft die Anmeldung nach sieben Tagen ab. Mehr: {more_info_url}"
+  },
+  "issues": {
+    "calendar_api_not_enabled": {
+      "title": "Google Calendar API ist nicht aktiviert",
+      "description": "Google lehnt die Abfrage der Kalender ab, weil die Google Calendar API im Google-Cloud-Projekt der Zugangsdaten nicht aktiviert ist. Öffne die Seite „Google Calendar API“ in der Google Cloud Console (APIs und Dienste → Bibliothek), wähle dasselbe Projekt wie bei den Zugangsdaten und klicke auf „Aktivieren“. Dieser Hinweis verschwindet von selbst, sobald die Kalender wieder abgerufen werden."
+    }
   }
 }

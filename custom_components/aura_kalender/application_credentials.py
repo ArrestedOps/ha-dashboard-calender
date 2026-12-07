@@ -19,5 +19,5 @@ async def async_get_description_placeholders(hass: HomeAssistant) -> dict[str, s
     return {
         "oauth_consent_url": "https://console.cloud.google.com/apis/credentials/consent",
         "oauth_creds_url": "https://console.cloud.google.com/apis/credentials",
-        "more_info_url": "https://github.com/ArrestedOps/ha-dashboard",
+        "more_info_url": "https://github.com/ArrestedOps/ha-dashboard-calender",
     }
