@@ -1,0 +1,14 @@
+{
+  "domain": "aura_kalender",
+  "name": "Aura Kalender",
+  "version": "0.1.0",
+  "documentation": "https://github.com/ArrestedOps/ha-dashboard",
+  "issue_tracker": "https://github.com/ArrestedOps/ha-dashboard/issues",
+  "codeowners": [],
+  "config_flow": true,
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "dependencies": ["application_credentials", "http", "websocket_api"],
+  "after_dependencies": ["person", "calendar"],
+  "requirements": ["ical>=9.0.0"]
+}

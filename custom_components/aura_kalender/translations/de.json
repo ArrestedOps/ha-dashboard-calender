@@ -1,0 +1,77 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Aura Kalender"
+      },
+      "reauth_confirm": {
+        "title": "Anmeldung erneuern",
+        "description": "Die Anmeldung bei Google für {account} ist abgelaufen oder wurde widerrufen. Melde dich erneut mit demselben Konto an."
+      }
+    },
+    "abort": {
+      "already_configured": "Dieses Google-Konto ist schon verbunden.",
+      "authorize_url_timeout": "Zeitüberschreitung beim Erzeugen der Anmelde-Adresse.",
+      "cannot_connect": "Google ist nicht erreichbar oder die E-Mail-Adresse des Kontos konnte nicht ermittelt werden.",
+      "missing_configuration": "Aura Kalender ist noch nicht eingerichtet. Lege zuerst unter „Anwendungsanmeldedaten“ die Google-Zugangsdaten an.",
+      "missing_credentials": "Lege zuerst unter „Anwendungsanmeldedaten“ die Google-Zugangsdaten für Aura Kalender an.",
+      "no_url_available": "Keine Adresse verfügbar, unter der Google zu Home Assistant zurückleiten kann. Siehe {docs_url}.",
+      "oauth_error": "Die Anmeldung bei Google ist fehlgeschlagen.",
+      "oauth_failed": "Die Anmeldung bei Google ist fehlgeschlagen.",
+      "oauth_timeout": "Zeitüberschreitung bei der Anmeldung bei Google.",
+      "oauth_unauthorized": "Google hat die Anmeldung abgelehnt.",
+      "oauth_implementation_unavailable": "Die Anmeldung bei Google ist derzeit nicht verfügbar.",
+      "user_rejected_authorize": "Die Anmeldung wurde abgelehnt: {error}",
+      "reauth_successful": "Die Anmeldung wurde erneuert.",
+      "wrong_account": "Das ist ein anderes Google-Konto als das bisherige. Melde dich mit demselben Konto an."
+    },
+    "create_entry": {
+      "default": "Das Google-Konto wurde verbunden. Unter „Konfigurieren“ ordnest du die Kalender zu."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kalender zuordnen",
+        "description": "Wähle für jeden Google-Kalender dieses Kontos, als welcher Aura-Kalender er erscheint. Jeder Platz kann nur einem Kalender gehören, auch über alle Konten hinweg.",
+        "data": {
+          "person": "Person (Foto im Kalender)"
+        }
+      },
+      "general": {
+        "title": "Allgemein",
+        "description": "Diese Einstellungen gelten für alle Konten.",
+        "data": {
+          "trash": "Müll-Kalender",
+          "holidays_ics": "Ferien-Kalender (ICS-Adresse)"
+        },
+        "data_description": {
+          "trash": "Kalender-Entitäten, die als „Müll“ angezeigt werden. Vorbelegt mit allen Entitäten calendar.mull_*.",
+          "holidays_ics": "Adresse eines öffentlichen ICS-Feeds für die Schulferien. Leer lassen, dann entfallen die Ferien."
+        }
+      }
+    },
+    "error": {
+      "slot_taken": "Schon vergeben: {slots}. Jeder Platz kann nur einem Kalender zugeordnet werden.",
+      "invalid_ics_url": "Bitte eine Adresse mit http:// oder https:// eingeben."
+    },
+    "abort": {
+      "auth_failed": "Die Anmeldung bei Google ist ungültig. Erneuere sie zuerst (Reparatur-Hinweis).",
+      "cannot_connect": "Google ist nicht erreichbar. Bitte später erneut versuchen."
+    }
+  },
+  "selector": {
+    "slot": {
+      "options": {
+        "none": "Nicht anzeigen",
+        "r": "René",
+        "c": "Conny",
+        "f": "Familie",
+        "h": "Feiertage und Ferien"
+      }
+    }
+  },
+  "application_credentials": {
+    "description": "Lege einen OAuth-Client vom Typ „Webanwendung“ in der [Google Cloud Console]({oauth_creds_url}) an und trage Client-ID und Client-Geheimnis hier ein. Der [Zustimmungsbildschirm]({oauth_consent_url}) muss auf „In Produktion“ stehen, sonst läuft die Anmeldung nach sieben Tagen ab. Mehr: {more_info_url}"
+  }
+}

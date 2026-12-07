@@ -1,0 +1,77 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Aura Kalender"
+      },
+      "reauth_confirm": {
+        "title": "Renew sign-in",
+        "description": "The Google sign-in for {account} has expired or was revoked. Sign in again with the same account."
+      }
+    },
+    "abort": {
+      "already_configured": "This Google account is already connected.",
+      "authorize_url_timeout": "Timed out generating the sign-in URL.",
+      "cannot_connect": "Google is not reachable or the account's e-mail address could not be determined.",
+      "missing_configuration": "Aura Kalender is not set up yet. First create the Google credentials under \"Application credentials\".",
+      "missing_credentials": "First create the Google credentials for Aura Kalender under \"Application credentials\".",
+      "no_url_available": "No URL available for Google to redirect back to Home Assistant. See {docs_url}.",
+      "oauth_error": "Signing in to Google failed.",
+      "oauth_failed": "Signing in to Google failed.",
+      "oauth_timeout": "Timed out signing in to Google.",
+      "oauth_unauthorized": "Google rejected the sign-in.",
+      "oauth_implementation_unavailable": "Signing in to Google is currently unavailable.",
+      "user_rejected_authorize": "The sign-in was rejected: {error}",
+      "reauth_successful": "The sign-in was renewed.",
+      "wrong_account": "This is a different Google account than before. Sign in with the same account."
+    },
+    "create_entry": {
+      "default": "The Google account was connected. Use \"Configure\" to assign its calendars."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Assign calendars",
+        "description": "For each Google calendar of this account, choose which Aura calendar it appears as. Each slot can belong to one calendar only, across all accounts.",
+        "data": {
+          "person": "Person (photo in the calendar)"
+        }
+      },
+      "general": {
+        "title": "General",
+        "description": "These settings apply to all accounts.",
+        "data": {
+          "trash": "Waste calendars",
+          "holidays_ics": "Holidays calendar (ICS URL)"
+        },
+        "data_description": {
+          "trash": "Calendar entities shown as \"Müll\" (waste). Pre-filled with all calendar.mull_* entities.",
+          "holidays_ics": "URL of a public ICS feed for school holidays. Leave empty to omit holidays."
+        }
+      }
+    },
+    "error": {
+      "slot_taken": "Already taken: {slots}. Each slot can be assigned to one calendar only.",
+      "invalid_ics_url": "Please enter an address starting with http:// or https://."
+    },
+    "abort": {
+      "auth_failed": "The Google sign-in is invalid. Renew it first (repair notice).",
+      "cannot_connect": "Google is not reachable. Please try again later."
+    }
+  },
+  "selector": {
+    "slot": {
+      "options": {
+        "none": "Do not show",
+        "r": "René",
+        "c": "Conny",
+        "f": "Family",
+        "h": "Holidays/School breaks"
+      }
+    }
+  },
+  "application_credentials": {
+    "description": "Create an OAuth client of type \"Web application\" in the [Google Cloud Console]({oauth_creds_url}) and enter the client ID and secret here. The [consent screen]({oauth_consent_url}) must be set to \"In production\", otherwise the sign-in expires after seven days. More: {more_info_url}"
+  }
+}
