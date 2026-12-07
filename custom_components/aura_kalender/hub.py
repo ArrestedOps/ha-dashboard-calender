@@ -38,7 +38,17 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, FUTURE_MONTHS, MAX_FUTURE_YEARS, MAX_PAST_YEARS, PAST_MONTHS, RESYNC_ON_SUB_S, SLOTS, SYNC_INTERVAL_S
+from .const import (
+    DOMAIN,
+    FUTURE_MONTHS,
+    MAX_FUTURE_YEARS,
+    MAX_PAST_YEARS,
+    PAST_MONTHS,
+    PERSON_SLOTS,
+    RESYNC_ON_SUB_S,
+    SLOTS,
+    SYNC_INTERVAL_S,
+)
 from .google_api import (
     REASON_API_DISABLED,
     GoogleApiError,
@@ -734,7 +744,7 @@ class KalenderHub:
             google = [f for f in feeds if f.kind == "google"]
             account = google[0].account if google and key not in ("m", "h") else None
             person = slot["person"]
-            if key in ("r", "c") and account and (acc := self._accounts.get(account)) and acc.entry.options.get("person"):
+            if key in PERSON_SLOTS and account and (acc := self._accounts.get(account)) and acc.entry.options.get("person"):
                 person = acc.entry.options["person"]
             picture = None
             if person and (state := self.hass.states.get(person)):

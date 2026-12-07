@@ -26,7 +26,7 @@ from homeassistant.helpers.selector import (
 )
 
 from . import async_get_oauth_session
-from .const import DOMAIN, SLOTS
+from .const import DOMAIN, PERSON_SLOTS, SLOTS
 from .google_api import GoogleApiError, GoogleAuthError, GoogleCalendarApi
 from .settings import async_load_settings, async_save_settings
 
@@ -43,7 +43,7 @@ REQUEST_TIMEOUT_S = 15
 
 NO_SLOT = "none"
 # Google-Kalender können nur auf diese Aura-Kalender zugeordnet werden (Müll kommt aus HA-Entitäten).
-ASSIGNABLE_SLOTS = ("r", "c", "f", "h")
+ASSIGNABLE_SLOTS = (*PERSON_SLOTS, "f", "h")
 
 
 class _TokenOnlySession:
