@@ -35,7 +35,11 @@
         "title": "Kalender zuordnen",
         "description": "Wähle für jeden Google-Kalender dieses Kontos, als welcher Aura-Kalender er erscheint. Jeder Platz kann nur einem Kalender gehören, auch über alle Konten hinweg.",
         "data": {
-          "person": "Person (Foto im Kalender)"
+          "person": "Person (Foto im Kalender)",
+          "auto_accept": "Einladungen automatisch annehmen"
+        },
+        "data_description": {
+          "auto_accept": "Offene Einladungen in diesem Google-Konto werden beim Abgleich zugesagt."
         }
       },
       "general": {

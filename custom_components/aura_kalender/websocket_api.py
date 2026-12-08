@@ -62,6 +62,7 @@ _SCHEMAS: dict[str, vol.Schema] = {
             vol.Required("all_day"): bool,
             vol.Optional("location"): _LOCATION,
             vol.Optional("repeat", default="none"): vol.In(REPEATS),
+            vol.Optional("attendees"): [_KEY],
         }
     ),
     "update": vol.Schema(
@@ -77,6 +78,7 @@ _SCHEMAS: dict[str, vol.Schema] = {
                 vol.Optional("location"): _LOCATION,
                 vol.Optional("repeat"): vol.In(REPEATS),
                 vol.Optional("key"): _KEY,
+                vol.Optional("attendees"): [_KEY],
             },
             _times_together,
         )

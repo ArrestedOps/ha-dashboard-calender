@@ -74,6 +74,11 @@ def _event(cal_id: str, event_id: str) -> str:
     return f"{_cal(cal_id)}/events/{quote(event_id, safe='')}"
 
 
+def _updates(send_updates: str | None) -> dict[str, Any] | None:
+    """Query-Parameter ``sendUpdates`` (``all`` = Einladungs-/Änderungsmails an die Teilnehmer)."""
+    return {"sendUpdates": send_updates} if send_updates else None
+
+
 class GoogleCalendarApi:
     """Dünner Client über einer OAuth2Session; wirft ausschließlich ``GoogleApiError``-Unterklassen."""
 
@@ -185,14 +190,16 @@ class GoogleCalendarApi:
             if not (page := data.get("nextPageToken")):
                 return items, data.get("nextSyncToken")
 
-    async def insert(self, cal_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        return await self._request("POST", f"{_cal(cal_id)}/events", body=body)
+    async def insert(self, cal_id: str, body: dict[str, Any], send_updates: str | None = None) -> dict[str, Any]:
+        return await self._request("POST", f"{_cal(cal_id)}/events", body=body, params=_updates(send_updates))
 
-    async def patch(self, cal_id: str, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        return await self._request("PATCH", _event(cal_id, event_id), body=body)
+    async def patch(
+        self, cal_id: str, event_id: str, body: dict[str, Any], send_updates: str | None = None
+    ) -> dict[str, Any]:
+        return await self._request("PATCH", _event(cal_id, event_id), body=body, params=_updates(send_updates))
 
-    async def delete(self, cal_id: str, event_id: str) -> None:
-        await self._request("DELETE", _event(cal_id, event_id))
+    async def delete(self, cal_id: str, event_id: str, send_updates: str | None = None) -> None:
+        await self._request("DELETE", _event(cal_id, event_id), params=_updates(send_updates))
 
     async def move(self, cal_id: str, event_id: str, dest_cal_id: str) -> dict[str, Any]:
         return await self._request(

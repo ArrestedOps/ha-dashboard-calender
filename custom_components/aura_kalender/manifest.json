@@ -1,7 +1,7 @@
 {
   "domain": "aura_kalender",
   "name": "Aura Kalender",
-  "version": "0.1.1",
+  "version": "0.2.1",
   "documentation": "https://github.com/ArrestedOps/ha-dashboard-calender",
   "issue_tracker": "https://github.com/ArrestedOps/ha-dashboard-calender/issues",
   "codeowners": [],

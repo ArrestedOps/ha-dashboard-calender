@@ -187,6 +187,7 @@ def normalize_google(item: dict, key: str, *, own_emails: set[str], writable: bo
         "repeat": repeat,
         "_organizer_self": organizer_self,
         "_series_id": item.get("recurringEventId") or None,
+        "_attendees": [a for a in item.get("attendees") or [] if isinstance(a, dict) and a.get("email")],
     }
 
 

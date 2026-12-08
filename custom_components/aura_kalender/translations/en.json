@@ -35,7 +35,11 @@
         "title": "Assign calendars",
         "description": "For each Google calendar of this account, choose which Aura calendar it appears as. Each slot can belong to one calendar only, across all accounts.",
         "data": {
-          "person": "Person (photo in the calendar)"
+          "person": "Person (photo in the calendar)",
+          "auto_accept": "Accept invitations automatically"
+        },
+        "data_description": {
+          "auto_accept": "Open invitations in this Google account are accepted during each sync."
         }
       },
       "general": {

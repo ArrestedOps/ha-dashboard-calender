@@ -75,7 +75,7 @@ from .sources import fetch_holidays_ics, fetch_trash
 _LOGGER = logging.getLogger(__name__)
 
 CACHE_KEY = "aura_kalender.cache"
-CACHE_VERSION = 1
+CACHE_VERSION = 2  # 2: Termine tragen ``_attendees``; Sync-Tokens des Vorgängers werden verworfen (Voll-Abgleich)
 SAVE_DELAY_S = 10
 EXTENSION_TTL = timedelta(hours=1)  # so lange bleibt ein per ensure_range erweitertes Fenster geladen
 KICK_DELAY_S = 3  # Anmeldungen mehrerer Konten beim Start bündeln, bevor der erste Abgleich läuft
@@ -161,12 +161,21 @@ def _public(event: dict) -> dict:
     return {k: v for k, v in event.items() if not k.startswith("_")}
 
 
+class _CacheStore(Store[dict[str, Any]]):
+    """Cache-Store; Version 1 hatte keine Teilnehmer an den Terminen, deshalb ohne Sync-Tokens/Fenster laden (Voll-Abgleich)."""
+
+    async def _async_migrate_func(self, old_major_version: int, old_minor_version: int, old_data: dict[str, Any]) -> dict[str, Any]:
+        if old_major_version < 2:
+            old_data = {k: v for k, v in old_data.items() if k not in ("sync_tokens", "feed_ranges")}
+        return old_data
+
+
 class KalenderHub:
     """Abgleich, Cache und Snapshot für alle Konten."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self._store: Store[dict[str, Any]] = Store(hass, CACHE_VERSION, CACHE_KEY)
+        self._store: Store[dict[str, Any]] = _CacheStore(hass, CACHE_VERSION, CACHE_KEY)
         self._accounts: dict[str, _Account] = {}
         self._listeners: list[Callable[[], None]] = []
         self._loaded = False
@@ -182,6 +191,7 @@ class KalenderHub:
         # Cache (wird gespeichert)
         self._events: dict[str, list[dict]] = {}
         self._tokens: dict[str, str] = {}
+        self._accept_tried: dict[str, set[str]] = {}  # Entry-ID -> Termin-IDs, die schon zugesagt wurden/versucht sind
         self._feed_ranges: dict[str, list[str]] = {}
         self._writable: dict[str, bool] = {}
         self._emails: list[str] | None = None
@@ -430,6 +440,8 @@ class KalenderHub:
             want = default_window(dt_util.now().date())
             results = await self._run_pass(plan, want, emails)
 
+        await self._auto_accept(plan)
+
         # Zweige entfernter Zuordnungen verwerfen (nur Konten, die angemeldet sind, und lokale Quellen)
         for fid in list(self._events):
             if fid in plan:
@@ -453,6 +465,56 @@ class KalenderHub:
             self._trim(want)
         self._schedule_save()
         self._touch()
+
+    async def _auto_accept(self, plan: dict[str, _Feed]) -> None:
+        """Offene Einladungen (``needsAction``) in Konten mit Option ``auto_accept`` zusagen, still (``sendUpdates=none``).
+
+        Betrifft nur zugeordnete Kalender des Kontos und fremd organisierte Termine; Serien einmal über den Hauptterminen.
+        Jede Termin-ID wird je Konto höchstens einmal versucht (Fehler: Warnung, Abgleich läuft weiter).
+        """
+        for acc in self._accounts.values():
+            if not acc.entry.options.get("auto_accept") or acc.auth_error:
+                continue
+            tried = self._accept_tried.setdefault(acc.entry.entry_id, set())
+            todo: dict[str, list[dict]] = {}  # Ziel-ID -> zugehörige Termine im Cache
+            for feed in plan.values():
+                if feed.kind != "google" or feed.account != acc.entry.entry_id or feed.key == "h":
+                    continue
+                for event in self._events.get(feed.id, []):
+                    mine = next((a for a in event.get("_attendees") or [] if a.get("self")), None)
+                    if event.get("_organizer_self") or mine is None or mine.get("responseStatus") != "needsAction":
+                        continue
+                    todo.setdefault(self._target_id(event, "series"), []).append(event)
+            for target, events in todo.items():
+                if target in tried:
+                    continue
+                tried.add(target)
+                feed_id = events[0]["_feed"]
+                try:
+                    # Frisch von Google lesen (bei Serien den Hauptterminen): der Cache darf nicht die Grundlage sein
+                    live = await acc.api.get(events[0]["_cal"], target)
+                    live_attendees = [a for a in live.get("attendees") or [] if isinstance(a, dict)]
+                    mine = next((a for a in live_attendees if a.get("self")), None)
+                    if (
+                        (live.get("organizer") or {}).get("self")
+                        or mine is None
+                        or mine.get("responseStatus") != "needsAction"
+                    ):
+                        continue
+                    attendees = [{**a, "responseStatus": "accepted"} if a.get("self") else a for a in live_attendees]
+                    await acc.api.patch(events[0]["_cal"], target, {"attendees": attendees}, send_updates="none")
+                except (GoogleAuthError, GoogleUnavailable) as err:
+                    tried.discard(target)  # kein Fehler des Termins: nächste Runde wieder versuchen
+                    _LOGGER.debug("Einladung %s nicht zugesagt (%s): %s", target, acc.entry.title, err)
+                    break
+                except GoogleApiError as err:
+                    _LOGGER.warning("Einladung %s in %s nicht zugesagt: %s", target, acc.entry.title, err)
+                    continue
+                for event in self._events.get(feed_id, []):
+                    if self._target_id(event, "series") == target:
+                        event["_attendees"] = [
+                            {**a, "responseStatus": "accepted"} if a.get("self") else a for a in event["_attendees"]
+                        ]
 
     async def _run_pass(self, plan: dict[str, _Feed], want: tuple[date, date], emails: list[str]) -> dict[str, bool]:
         """Alle Zweige des Plans einmal abgleichen (Konten und lokale Quellen parallel, jeder Auftrag für sich abgesichert)."""
@@ -680,8 +742,48 @@ class KalenderHub:
     def _merged_events(self) -> list[dict]:
         if self._merged is None:
             all_events = [e for events in self._events.values() for e in events]
-            self._merged = sorted(merge_events(all_events), key=self._sort_key)
+            merged = sorted(merge_events(all_events), key=self._sort_key)
+            by_email = self._slot_by_email()
+            for event in merged:
+                event["who"] = self._who(event, by_email)
+            self._merged = merged
         return self._merged
+
+    def _slot_email(self, key: str) -> str | None:
+        """Google-Adresse des Kontos, dem der Personen-Slot ``key`` gehört (None: Slot ohne Konto)."""
+        if key not in PERSON_SLOTS:
+            return None
+        feed = self._target_feed(key)
+        acc = self._accounts.get(feed.account) if feed else None
+        if acc is None:
+            return None
+        email = str(acc.entry.data.get("email") or "").lower()
+        return email or None
+
+    def _slot_by_email(self) -> dict[str, str]:
+        return {email: key for key in PERSON_SLOTS if (email := self._slot_email(key))}
+
+    @staticmethod
+    def _who(event: dict, by_email: dict[str, str]) -> list[str]:
+        """Veranstalter-Slot zuerst, dann die eingeladenen Slots; ohne Teilnehmer oder Personen-Veranstalter ``[]``."""
+        organizer = event["keys"][0]
+        attendees = event.get("_attendees") or []
+        if organizer not in PERSON_SLOTS or not attendees:
+            return []
+        invited = [slot for a in attendees if (slot := by_email.get(str(a.get("email")).lower())) and slot != organizer]
+        return [organizer, *dict.fromkeys(invited)]
+
+    def _invite_emails(self, key: str, slots: list[str]) -> dict[str, str]:
+        """Adressen der einzuladenden Slots (ohne den Einlader ``key``); ein Slot ohne Konto ist ``invalid``."""
+        out: dict[str, str] = {}
+        for slot in dict.fromkeys(slots):
+            if slot == key:
+                continue
+            email = self._slot_email(slot)
+            if email is None:
+                raise KalenderError("invalid", f"{SLOTS[slot]['name']} hat kein verbundenes Google-Konto")
+            out[slot] = email
+        return out
 
     def _local_dates(self, event: dict) -> tuple[date, date]:
         """Erster Tag und Tag nach dem letzten (lokal) – für Fenster-Filter und Sortierung."""
@@ -756,6 +858,7 @@ class KalenderHub:
                     "color": slot["color"],
                     "icon": slot["icon"],
                     "picture": picture,
+                    "person": person,
                     "writable": key not in ("m", "h") and any(self._writable.get(f.id, False) for f in google),
                     "status": self._source_status(feeds),
                     "account": account,
@@ -820,7 +923,7 @@ class KalenderHub:
         """Google-ID, auf die die Operation wirkt: das Vorkommen oder die Serie (ohne Serie: der Termin selbst)."""
         return event["instance"] if scope == "one" else (event.get("_series_id") or event["instance"])
 
-    async def _write(self, entry_id: str, op: str, *args: Any) -> Any:
+    async def _write(self, entry_id: str, op: str, *args: Any, **kwargs: Any) -> Any:
         """Google-Aufruf ``op`` des Kontos; Fehler werden zu ``KalenderError`` (``auth``/``offline``/``not_found`` …)."""
         acc = self._accounts.get(entry_id)
         if acc is None:
@@ -828,7 +931,7 @@ class KalenderHub:
         if acc.auth_error:
             raise KalenderError("auth", "Anmeldung bei Google ungültig")
         try:
-            return await getattr(acc.api, op)(*args)
+            return await getattr(acc.api, op)(*args, **kwargs)
         except GoogleAuthError as err:
             _LOGGER.warning("Anmeldung von %s ungültig: %s", acc.entry.title, err)
             acc.auth_error = True
@@ -876,6 +979,7 @@ class KalenderHub:
             raise KalenderError("invalid", "Eine benutzerdefinierte Wiederholung lässt sich nicht anlegen")
         start, end = self._times(data, data["all_day"])
         entry_id, cal_id = self._writable_target(data["key"])
+        invited = self._invite_emails(data["key"], data.get("attendees") or [])
         tz_name = self.hass.config.time_zone
         body: dict[str, Any] = {
             "id": _new_event_id(),  # eigene ID: eine wiederholte Anlage derselben ID liefert 409 statt eines Duplikats
@@ -887,7 +991,11 @@ class KalenderHub:
             body["location"] = data["location"]
         if rules := rrule_from_repeat(repeat):
             body["recurrence"] = rules
-        created = await self._write(entry_id, "insert", cal_id, body)
+        if invited:
+            body["attendees"] = [{"email": email} for email in invited.values()]
+            created = await self._write(entry_id, "insert", cal_id, body, send_updates="all")
+        else:
+            created = await self._write(entry_id, "insert", cal_id, body)
         await self._resync()
         return str(created.get("iCalUID") or created.get("id") or "")
 
@@ -916,6 +1024,14 @@ class KalenderHub:
             body["summary"] = data["title"]
         if "location" in data:
             body["location"] = data["location"]
+        live_attendees: list[dict] | None = None
+        if "attendees" in data:
+            # Frisch von Google lesen (Organisator-Kopie): ``patch`` ersetzt die ganze Liste, der Cache darf nicht die Grundlage sein
+            live = await self._write(entry_id, "get", cal_id, target)
+            live_attendees = [a for a in live.get("attendees") or [] if isinstance(a, dict) and a.get("email")]
+            people = self._attendee_list(event, data["attendees"], live_attendees)
+            if people is not None:
+                body["attendees"] = people
 
         ha_zone = self.hass.config.time_zone
         master: dict[str, Any] | None = None
@@ -978,17 +1094,44 @@ class KalenderHub:
                 await self._write(entry_id, "move", cal_id, target, move_to)
                 changed = True
             if body:
-                await self._write(entry_id, "patch", move_to or cal_id, target, body)
+                if body.get("attendees") or (live_attendees if live_attendees is not None else event.get("_attendees")):
+                    await self._write(entry_id, "patch", move_to or cal_id, target, body, send_updates="all")
+                else:
+                    await self._write(entry_id, "patch", move_to or cal_id, target, body)
                 changed = True
         finally:
             if changed:
                 await self._resync()
 
+    def _attendee_list(self, event: dict, slots: list[str], existing: list[dict]) -> list[dict] | None:
+        """Neue Teilnehmerliste: fremde Adressen und der Veranstalter bleiben, Personen-Slots werden durch ``slots`` ersetzt.
+
+        ``None``, wenn sich nichts ändert.
+        """
+        organizer = event["keys"][0]
+        wanted = self._invite_emails(organizer, slots)
+        by_email = self._slot_by_email()
+        result: list[dict] = []
+        for att in existing:
+            email = str(att.get("email")).lower()
+            slot = by_email.get(email)
+            if slot is None or slot == organizer or att.get("organizer") or slot in wanted:
+                result.append(att)
+        have = {str(a.get("email")).lower() for a in result}
+        result.extend({"email": email} for email in wanted.values() if email not in have)
+        if [a.get("email") for a in result] == [a.get("email") for a in existing]:
+            return None
+        return result
+
     async def delete(self, data: dict[str, Any]) -> None:
         """Termin löschen: ``scope`` ``one`` = Vorkommen, ``series`` = ganze Serie."""
         self._require_online()
         event = self._target_event(data)
-        await self._write(event["_account"], "delete", event["_cal"], self._target_id(event, data["scope"]))
+        args = (event["_account"], "delete", event["_cal"], self._target_id(event, data["scope"]))
+        if event.get("_attendees"):
+            await self._write(*args, send_updates="all")
+        else:
+            await self._write(*args)
         await self._resync()
 
 

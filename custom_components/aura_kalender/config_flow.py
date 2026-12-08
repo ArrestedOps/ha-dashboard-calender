@@ -187,6 +187,8 @@ class AuraKalenderOptionsFlow(OptionsFlow):
                 self._options = {"slots": slots}
                 if person := user_input.get("person"):
                     self._options["person"] = person
+                if user_input.get("auto_accept"):
+                    self._options["auto_accept"] = True
                 return await self.async_step_general()
 
         current = user_input or {}
@@ -205,6 +207,7 @@ class AuraKalenderOptionsFlow(OptionsFlow):
         schema[vol.Optional("person", description={"suggested_value": person})] = EntitySelector(
             EntitySelectorConfig(domain="person")
         )
+        schema[vol.Optional("auto_accept", default=bool(current.get("auto_accept", entry.options.get("auto_accept", False))))] = bool
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(schema),
